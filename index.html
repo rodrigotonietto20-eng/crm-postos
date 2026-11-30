@@ -313,9 +313,9 @@ body{font-family:'Segoe UI',sans-serif;background:linear-gradient(180deg,#eef4f0
         <div class="login-av" style="background:#1b5e20;width:32px;height:32px;font-size:12px">L</div>
         <span style="font-size:10px">Luiz Lira</span><small>G. Operações</small>
       </button>
-      <button class="login-btn" data-user="Rodrigo" onclick="iniciarLogin('Rodrigo')" style="padding:8px 3px">
-        <div class="login-av" style="background:#0277bd;width:32px;height:32px;font-size:12px">R</div>
-        <span style="font-size:10px">Rodrigo</span><small>G. Comercial</small>
+      <button class="login-btn" data-user="Josias" onclick="iniciarLogin('Josias')" style="padding:8px 3px">
+        <div class="login-av" style="background:#0277bd;width:32px;height:32px;font-size:12px">J</div>
+        <span style="font-size:10px">Josias</span><small>G. Comercial</small>
       </button>
       <button class="login-btn" data-user="Alisson" onclick="iniciarLogin('Alisson')" style="padding:8px 3px">
         <div class="login-av" style="background:#6a1b9a;width:32px;height:32px;font-size:12px">A</div>
@@ -362,11 +362,11 @@ body{font-family:'Segoe UI',sans-serif;background:linear-gradient(180deg,#eef4f0
         </button>
       </div>
 
-      <!-- Equipe Rodrigo -->
+      <!-- Equipe Josias (Gerente Comercial desde 29/11/2026, no lugar do Rodrigo Pasquali) -->
       <div style="display:flex;flex-direction:column;gap:4px;border-left:2px solid rgba(255,255,255,.3);padding-left:5px">
-        <button class="login-btn" data-user="Josias" onclick="iniciarLogin('Josias')" style="padding:8px 4px">
-          <div class="login-av" style="background:#00695c;width:30px;height:30px;font-size:12px">J</div>
-          <span style="font-size:11px">Josias</span><small>Multiplicador</small>
+        <button class="login-btn" data-user="Robson" onclick="iniciarLogin('Robson')" style="padding:8px 4px">
+          <div class="login-av" style="background:#00695c;width:30px;height:30px;font-size:12px">R</div>
+          <span style="font-size:11px">Robson</span><small>Multiplicador</small>
         </button>
         <button class="login-btn" data-user="Mateus" onclick="iniciarLogin('Mateus')" style="padding:8px 4px">
           <div class="login-av" style="background:#558b2f;width:30px;height:30px;font-size:12px">M</div>
@@ -729,7 +729,11 @@ var POSTOS = {
 var USERS = {
   Diretor:   { label:'Diretor',               role:'Direção',                   cor:'#37474f', inicial:'D', equipe:null, pin:'0001' },
   Luiz:      { label:'Luiz Lira',             role:'Gerente de Operações',      cor:'#1b5e20', inicial:'L', equipe:['Fabricio','Adelcio','Joao','Edinei','Giovani','Adebar','Neuri','Patrik','Roberto','Marcos'], pin:'1001' },
-  Rodrigo:   { label:'Rodrigo Pasquali',      role:'Gerente Comercial',         cor:'#0277bd', inicial:'R', equipe:['Josias','Mateus'], todosPostos:true, pin:'2002' },
+  // 29/11/2026: Josias assumiu a Gerência Comercial no lugar do Rodrigo Pasquali e o Robson entrou
+  // como Multiplicador no lugar do Josias. Cada um mantém o próprio cadastro (histórico fica com quem fez).
+  // Rodrigo continua aqui só pra exibir o histórico dele: fora do login, sem PIN, fora das listas de seleção.
+  Josias:    { label:'Josias',                role:'Gerente Comercial',         cor:'#0277bd', inicial:'J', equipe:['Robson','Mateus'], todosPostos:true, pin:'9009' },
+  Rodrigo:   { label:'Rodrigo Pasquali',      role:'Ex-Gerente Comercial',      cor:'#78909c', inicial:'R', equipe:null, todosPostos:true, inativo:true },
   Alisson:   { label:'Alisson Fernandes',     role:'Gerente de Conveniência',   cor:'#6a1b9a', inicial:'A', equipe:['Lisiane','Endiel','Patricia'], todosPostos:true, pin:'3003' },
   Cassiano:  { label:'Cassiano',              role:'Gestor de Auditoria',       cor:'#ef6c00', inicial:'C', equipe:['JoaoAuditor','Ronai'], todosPostos:true, pin:'4040' },
   Fabricio:  { label:'Fabricio',              role:'Regional',                  cor:'#2e7d32', inicial:'F', equipe:null, pin:'4004' },
@@ -737,7 +741,7 @@ var USERS = {
   Joao:      { label:'João',                  role:'Regional',                  cor:'#1565c0', inicial:'J', equipe:null, pin:'6006' },
   Edinei:    { label:'Edinei',                role:'Regional',                  cor:'#bf360c', inicial:'E', equipe:null, pin:'7007' },
   Giovani:   { label:'Giovani',               role:'Regional',                  cor:'#4e342e', inicial:'G', equipe:null, pin:'8008' },
-  Josias:    { label:'Josias',                role:'Multiplicador',             cor:'#00695c', inicial:'J', equipe:null, todosPostos:true, pin:'9009' },
+  Robson:    { label:'Robson',                role:'Multiplicador',             cor:'#00695c', inicial:'R', equipe:null, todosPostos:true, pin:'7070' },
   Mateus:    { label:'Mateus',                role:'Multiplicador',             cor:'#558b2f', inicial:'M', equipe:null, todosPostos:true, pin:'1010' },
   Lisiane:   { label:'Lisiane',               role:'Especialista de Lojas',     cor:'#c62828', inicial:'L', equipe:null, todosPostos:true, pin:'2020' },
   Endiel:    { label:'Endiel',                role:'Especialista de Lojas',     cor:'#6a1b9a', inicial:'E', equipe:null, todosPostos:true, pin:'3030' },
@@ -752,7 +756,7 @@ var USERS = {
   Marcos:    { label:'Marcos',                role:'Gerente Trainer',           cor:'#5d4037', inicial:'M', equipe:null, todosPostos:true, pin:'5656' },
 };
 
-var METAS_DEFAULT = {Fabricio:25,Adelcio:25,Joao:25,Edinei:25,Giovani:25,Josias:25,Mateus:25,Lisiane:25,Endiel:25,Patricia:25,Luiz:25,Rodrigo:25,Alisson:25,Cassiano:25,JoaoAuditor:25,Ronai:25,Adebar:25,Neuri:25,Patrik:25,Roberto:25,Marcos:25};
+var METAS_DEFAULT = {Fabricio:25,Adelcio:25,Joao:25,Edinei:25,Giovani:25,Josias:25,Robson:25,Mateus:25,Lisiane:25,Endiel:25,Patricia:25,Luiz:25,Alisson:25,Cassiano:25,JoaoAuditor:25,Ronai:25,Adebar:25,Neuri:25,Patrik:25,Roberto:25,Marcos:25};
 function loadMetas(){ try{ return JSON.parse(localStorage.getItem('crm_metas')||'null')||METAS_DEFAULT; }catch(e){ return METAS_DEFAULT; } }
 function saveMetas(m){ localStorage.setItem('crm_metas',JSON.stringify(m)); }
 
@@ -769,7 +773,7 @@ function visiveisFor(u){
 function corUser(u){ return (USERS[u]&&USERS[u].cor)||'#607d8b'; }
 // Label de um usuário
 function fmtReg(u){ return (USERS[u]&&USERS[u].label)||u; }
-// "Gerente de área" = tem equipe (Luiz/Rodrigo/Alisson/Cassiano) ou é o Diretor. Usado no
+// "Gerente de área" = tem equipe (Luiz/Josias/Alisson/Cassiano) ou é o Diretor. Usado no
 // Plano de Ação pra destacar quando quem interagiu com o posto foi um regional/equipe, não o
 // próprio gerente (2026-07-28, pedido do usuário).
 function isGerenteArea(u){ return u==='Diretor' || !!(USERS[u] && USERS[u].equipe); }
@@ -1417,7 +1421,7 @@ function setupNovaVisita(){
     // Popula opções com o próprio gerente (pra ele poder registrar/agendar em nome dele mesmo)
     // + os usuários da equipe que têm postos
     var sel = document.getElementById('reg-regional');
-    var opcoes = user==='Diretor' ? Object.keys(USERS).filter(function(u){ return u!=='Diretor'; }) : [user].concat((h.equipe||[]).filter(function(u){ return POSTOS[u]; }));
+    var opcoes = user==='Diretor' ? Object.keys(USERS).filter(function(u){ return u!=='Diretor' && !USERS[u].inativo; }) : [user].concat((h.equipe||[]).filter(function(u){ return POSTOS[u]; }));
     sel.innerHTML = opcoes.map(function(u){ return '<option value="'+u+'">'+fmtReg(u)+'</option>'; }).join('');
   } else {
     grp.style.display='none';
@@ -2538,7 +2542,7 @@ function renderPostos(){
       '</div>';
   };
 
-  // Card "🏢 REUNIÃO MATRIZ" na grade, só pra gerente de área (Luiz/Rodrigo/Alisson/Cassiano/
+  // Card "🏢 REUNIÃO MATRIZ" na grade, só pra gerente de área (Luiz/Josias/Alisson/Cassiano/
   // Diretor) — a opção já existia no dropdown de posto da Agenda, isso só dá um atalho pra
   // abrir o Plano de Ação/histórico das reuniões na matriz direto da grade (2026-07-28).
   var matrizTexto = 'reunião matriz';
