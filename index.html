@@ -296,6 +296,7 @@ body{font-family:'Segoe UI',sans-serif;background:linear-gradient(180deg,#eef4f0
   <div class="login-title">CRM Postos</div>
   <div class="login-sub" style="margin-bottom:6px">Selecione seu perfil</div>
   <div id="login-sync-status" style="color:rgba(255,255,255,.55);font-size:11px;margin-bottom:20px;text-align:center"></div>
+  <div id="app-versao" style="color:rgba(255,255,255,.35);font-size:9px;margin:-16px 0 14px;text-align:center"></div>
 
   <!-- ===== ORGANOGRAMA ===== -->
   <div style="width:100%;max-width:380px">
@@ -3617,7 +3618,69 @@ function fetchLoginAgendamentos(manual){
     }).catch(function(){ fim(false); });
 }
 
+// ==================== ATUALIZAÇÃO FORÇADA DO APP (2026-12-06) ====================
+// O app é uma página só; quem deixava a aba/atalho aberto ficava dias na versão antiga.
+// Agora a página compara a própria versão (APP_VERSAO) com versao.json do servidor ao abrir,
+// a cada 3 min e sempre que volta para a tela. Se for diferente, recarrega sozinha.
+// As duas versões são gravadas juntas por ../carimbar_versao.py antes de cada publicação.
+// Dados não se perdem (ficam no localStorage); só exige digitar o PIN de novo.
+var APP_VERSAO = '2026-12-06.2141';
+var UPD = { nova:null, timer:null };
+function checarVersaoApp(){
+  if(!navigator.onLine || location.protocol==='file:') return;
+  fetch('versao.json?t='+Date.now(), {cache:'no-store'})
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){
+      if(!j || !j.versao || j.versao===APP_VERSAO) return;
+      UPD.nova = j.versao;
+      aplicarAtualizacaoApp();
+    }).catch(function(){});
+}
+// Meio de um lançamento (formulário de visita ou tela de pendências aberta): não recarrega
+// por cima do que a pessoa está digitando — mostra a faixa e espera ela sair dali.
+function appOcupado(){
+  if(!STATE.usuario) return false;
+  var pend = document.getElementById('pend-modal');
+  return STATE.screen==='nova-visita' || (pend && !pend.classList.contains('hidden'));
+}
+function aplicarAtualizacaoApp(){
+  if(!UPD.nova) return;
+  // Trava anti-laço: se já recarregou para esta versão há menos de 2 min e continua
+  // diferente (servidor ainda entregando a página antiga), espera em vez de ficar girando.
+  var chave = 'crm_upd_'+UPD.nova, ultima = 0;
+  try{ ultima = parseInt(sessionStorage.getItem(chave)||'0',10); }catch(e){}
+  if(Date.now()-ultima < 2*60*1000) return;
+  var faixa = document.getElementById('upd-faixa');
+  if(!faixa){
+    faixa = document.createElement('div');
+    faixa.id = 'upd-faixa';
+    faixa.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:900;background:#b71c1c;color:#fff;padding:10px 14px;font-size:13px;font-weight:700;text-align:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3)';
+    faixa.onclick = recarregarApp;
+    document.body.appendChild(faixa);
+  }
+  clearTimeout(UPD.timer);
+  if(appOcupado()){
+    faixa.textContent = '🔄 Nova versão do app — termine o lançamento ou toque aqui para atualizar';
+    UPD.timer = setTimeout(aplicarAtualizacaoApp, 15000);
+  } else {
+    faixa.textContent = '🔄 Atualizando o app para a nova versão...';
+    UPD.timer = setTimeout(recarregarApp, STATE.usuario ? 4000 : 1200);
+  }
+}
+function recarregarApp(){
+  try{ sessionStorage.setItem('crm_upd_'+UPD.nova, Date.now()); }catch(e){}
+  // Endereço com ?v=versão: fura o cache do navegador e do servidor (10 min no GitHub Pages).
+  location.replace(location.pathname+'?v='+encodeURIComponent(UPD.nova||Date.now()));
+}
+
 document.addEventListener('DOMContentLoaded', function(){
+  var elVer = document.getElementById('app-versao');
+  if(elVer) elVer.textContent = 'versão '+APP_VERSAO;
+  checarVersaoApp();
+  setInterval(checarVersaoApp, 3*60*1000);
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState==='visible') checarVersaoApp();
+  });
   if(!navigator.onLine) document.getElementById('offline-bar').classList.add('show');
   renderLoginAgendamentos();
   fetchLoginAgendamentos();
