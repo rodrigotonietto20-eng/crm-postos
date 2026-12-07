@@ -204,6 +204,17 @@ body{font-family:'Segoe UI',sans-serif;background:linear-gradient(180deg,#eef4f0
 .login-sched .dia-row{display:flex;align-items:flex-start;gap:6px;padding:2px 0}
 .login-sched .dia-label{font-weight:700;color:#000;min-width:30px;flex-shrink:0;padding-top:2px;font-size:10px}
 .login-sched .dia-pills{display:flex;flex-wrap:wrap;gap:3px;flex:1;min-width:0}
+.pend-alerta{background:#ffebee;border-left:4px solid #c62828;border-radius:6px;padding:4px 7px;margin-bottom:4px;line-height:1.45;animation:pendPisca 1.1s ease-in-out infinite}
+.pend-alerta b{color:#b71c1c;font-size:10px}
+.pend-alerta .pend-btn{display:inline-block;margin-top:3px;background:#c62828;color:#fff;border-radius:7px;padding:2px 8px;white-space:nowrap;font-size:10px;font-weight:800}
+@keyframes pendPisca{0%,100%{background:#ffebee;box-shadow:0 0 0 0 rgba(198,40,40,0)}50%{background:#ffcdd2;box-shadow:0 0 0 3px rgba(198,40,40,.35)}}
+@media (prefers-reduced-motion:reduce){.pend-alerta{animation:none}}
+.pend-item{width:100%;text-align:left;border:1px solid #eee;border-left:4px solid #c62828;border-radius:10px;padding:10px;margin-top:10px}
+.pend-item .pend-acoes{display:flex;gap:6px;margin-top:8px}
+.pend-item .pend-acoes button{flex:1;border:none;border-radius:9px;padding:9px 4px;font-size:12px;font-weight:700;cursor:pointer}
+.pend-form{margin-top:8px;background:#fafafa;border-radius:8px;padding:8px}
+.pend-form label{display:block;font-size:11px;font-weight:700;color:var(--txt2);margin:6px 0 3px}
+.pend-form input[type=date],.pend-form input[type=text],.pend-form textarea{width:100%;box-sizing:border-box;border:1px solid #ccc;border-radius:8px;padding:8px;font-size:14px;font-family:inherit}
 .login-sched .dia-pill{background:#eceff1;color:#000;border-radius:7px;padding:1px 6px;font-size:9px;font-weight:700;white-space:nowrap}
 .login-btn span{font-size:13px;font-weight:600;color:var(--txt)}
 .login-btn.diretor{grid-column:1/-1;flex-direction:row;justify-content:center;background:linear-gradient(180deg,#ffb74d,#f57c00);color:#fff;border:none;gap:10px;box-shadow:0 5px 0 #c25e00,0 9px 20px rgba(0,0,0,.3)}
@@ -475,6 +486,16 @@ body{font-family:'Segoe UI',sans-serif;background:linear-gradient(180deg,#eef4f0
       <div class="form-group" style="flex:1;margin-bottom:0"><label>Fim</label><input type="date" id="ferias-modal-fim"></div>
     </div>
     <button class="btn btn-primary btn-full" style="margin-top:16px" onclick="salvarFeriasModal()">Salvar Férias</button>
+  </div>
+</div>
+
+<!-- MODAL DE VISITAS SEM FINALIZAR (2026-12-06) -->
+<div id="pend-modal" class="pin-modal hidden">
+  <div class="pin-modal-box" style="max-width:420px;max-height:88vh;overflow-y:auto;align-items:stretch;padding:22px 16px 16px">
+    <div class="pin-modal-user" id="pend-modal-titulo" style="text-align:center"></div>
+    <div id="pend-modal-sub" style="font-size:12px;color:var(--txt2);text-align:center;margin-top:4px"></div>
+    <div id="pend-modal-lista"></div>
+    <button class="btn btn-secondary btn-full btn-sm" style="margin-top:14px" onclick="fecharPendencias()">Resolver depois</button>
   </div>
 </div>
 
@@ -1311,6 +1332,10 @@ function doLogin(user){
   STATE.dirRefreshTimer = setInterval(function(){ fetchDadosDiretor(); }, 2*60*1000);
   requestNotifPermission();
   setTimeout(function(){ verificarPendenciasEquipe(); updateSyncPendingBar(); }, 800);
+  // Visitas sem finalizar: confere com o que já está no aparelho e de novo depois que a
+  // nuvem respondeu (fetchDadosDiretor acima leva alguns segundos).
+  setTimeout(verificarPendenciasVisita, 1200);
+  setTimeout(verificarPendenciasVisita, 9000);
   // Regionais buscam metas atualizadas do servidor
   if(user !== 'Diretor'){ fetchMetasServidor(); }
   // Detecta agendamentos de hoje
@@ -1349,6 +1374,7 @@ function doLogout(){
   // seguida (depois do Diretor/Cassiano ter desbloqueado e saído) continuaria vendo a
   // agenda dos auditores exposta, mesmo sem saber o PIN.
   AGENDA_AUDITORIA_DESBLOQUEADA = false;
+  fecharPendencias();
   document.getElementById('app').classList.add('hidden');
   document.getElementById('bottom-nav').classList.add('hidden');
   document.getElementById('screen-login').classList.remove('hidden');
@@ -1881,6 +1907,17 @@ function salvarVisita(){
   if(temPostos && !posto){ toast('Selecione um posto'); return; }
   if(!temPostos && !postoNomeLivre){ toast('Informe o local'); return; }
 
+  // Trava (2026-12-06): quem tem visita vencida há mais de DIAS_TRAVA dias sem destino não
+  // cria agendamento novo. Vale para o dono do agendamento; editar um existente continua livre.
+  if(STATE.tipoReg==='agendamento' && !STATE.editandoId && user!=='Diretor'){
+    var pendDono = pendenciasLogado(true)[quemRegistra]||[];
+    if(pendDono.some(function(a){ return diasDeAtraso(a)>DIAS_TRAVA; })){
+      toast('🔒 Finalize as visitas atrasadas antes de agendar');
+      abrirPendencias(quemRegistra);
+      return;
+    }
+  }
+
   var dems = [];
   document.querySelectorAll('#lista-demandas .dem-row').forEach(function(row){
     var desc = row.querySelector('.dem-input').value.trim();
@@ -2384,6 +2421,9 @@ function renderEventoCard(v, isHoje){
   // Diretor só acompanha (visão sistêmica), não confirma visita — ação operacional de quem vai a campo
   var btnConfirmar = isAgend && isHoje && STATE.usuario!=='Diretor' ?
     '<button class="btn btn-primary btn-sm" style="margin-top:10px;width:100%" onclick="confirmarVisita(\''+v.id+'\',event)">✅ Confirmar Visita Realizada</button>' : '';
+  if(isAgend && !isHoje && STATE.usuario!=='Diretor' && ehPendente(v)){
+    btnConfirmar = '<button class="btn btn-danger btn-sm" style="margin-top:10px;width:100%" onclick="event.stopPropagation();abrirPendencias(\''+donoRegistro(v)+'\')">⚠️ Finalizar visita</button>';
+  }
   var icone = isAgend ? '📅' : '✅';
   var badgeEl = isAgend
     ? (isHoje?'<span class="badge" style="margin-left:auto;background:#fff3e0;color:var(--laranja)">Hoje!</span>':'<span class="badge badge-agendada" style="margin-left:auto">Agend.</span>')
@@ -2435,6 +2475,163 @@ function confirmarVisita(id, ev){
     navTo('postos');
     document.querySelectorAll('.nav-btn').forEach(function(b){ b.classList.toggle('active', b.dataset.screen==='postos'); });
   }
+}
+
+// ==================== VISITAS SEM FINALIZAR (2026-12-06) ====================
+// Problema: de 01/11 a 05/12/2026 só 7% dos agendamentos em posto viraram visita registrada.
+// O botão "Confirmar Visita Realizada" só aparecia no próprio dia; passou o dia, não havia
+// mais como (nem cobrança para) finalizar. Agora todo agendamento em posto vencido precisa de
+// um destino: Realizada (com plano de ação ou "sem demanda"), Não realizada (com motivo) ou
+// Reagendada. Enquanto não tiver, pisca na mini agenda do login, abre numa tela ao entrar e,
+// passados DIAS_TRAVA dias, impede criar novo agendamento.
+// Só conta a partir de CORTE_PENDENCIA, para ninguém abrir o app com o passivo antigo.
+// As marcas vão no campo obs em ASCII puro (a planilha já devolveu acento corrompido).
+var CORTE_PENDENCIA = '2026-12-07';
+var DIAS_TRAVA = 3;
+var MARCA_NAO_REALIZADA = '[NAO REALIZADA]';
+function donoRegistro(v){ return v.usuario||v.regional; }
+function naoRealizada(v){ return typeof v.obs==='string' && v.obs.indexOf(MARCA_NAO_REALIZADA)===0; }
+// Pendências (agendamentos em posto, vencidos, sem destino) dentro de `dados`, por dono.
+function pendenciasPorDono(dados){
+  var hoje = today(), vis = {}, out = {};
+  dados.forEach(function(v){
+    if(v && v.tipo==='visita' && typeof v.data==='string'){
+      var k = donoRegistro(v)+'|'+v.postoFil;
+      if(!vis[k] || v.data>vis[k]) vis[k] = v.data.substring(0,10); // visita mais recente no posto
+    }
+  });
+  dados.forEach(function(a){
+    if(!a || a.tipo!=='agendamento' || typeof a.data!=='string') return;
+    var d = a.data.substring(0,10);
+    if(!(Number(a.postoFil)>0) || d<CORTE_PENDENCIA || d>=hoje || naoRealizada(a)) return;
+    var u = donoRegistro(a);
+    if(vis[u+'|'+a.postoFil] && vis[u+'|'+a.postoFil]>=d) return; // já teve visita depois
+    (out[u] = out[u]||[]).push(a);
+  });
+  Object.keys(out).forEach(function(u){ out[u].sort(function(x,y){ return x.data<y.data?-1:x.data>y.data?1:0; }); });
+  return out;
+}
+function diasDeAtraso(a){
+  return Math.round((parseDateLocal(today()) - parseDateLocal(a.data.substring(0,10)))/86400000);
+}
+// Depois do login: loadData() já traz os próprios registros (e os da equipe, para gerente).
+var PEND_MEMO = { em:0, mapa:{} };
+function pendenciasLogado(forcar){
+  if(!forcar && Date.now()-PEND_MEMO.em<1500) return PEND_MEMO.mapa;
+  var mapa = {};
+  try{ mapa = pendenciasPorDono(loadData()); }catch(e){}
+  PEND_MEMO = { em:Date.now(), mapa:mapa };
+  return mapa;
+}
+function ehPendente(v){
+  var l = pendenciasLogado()[donoRegistro(v)]||[];
+  return l.some(function(a){ return a.id===v.id; });
+}
+function escPend(t){ return String(t==null?'':t).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+var PEND_DONO = null;
+function abrirPendencias(dono){
+  PEND_DONO = dono || STATE.usuario;
+  document.getElementById('pend-modal').classList.remove('hidden');
+  renderPendencias();
+}
+function fecharPendencias(){
+  document.getElementById('pend-modal').classList.add('hidden');
+  PEND_DONO = null;
+}
+function renderPendencias(){
+  var lista = (pendenciasLogado(true)[PEND_DONO]||[]);
+  if(!lista.length){ fecharPendencias(); refreshVisibleScreen(); return; }
+  var DIAS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  var travado = lista.some(function(a){ return diasDeAtraso(a)>DIAS_TRAVA; });
+  var deOutro = PEND_DONO!==STATE.usuario;
+  document.getElementById('pend-modal-titulo').textContent =
+    '⚠️ '+lista.length+(lista.length>1?' visitas':' visita')+' sem finalizar'+(deOutro?' · '+fmtReg(PEND_DONO):'');
+  document.getElementById('pend-modal-sub').innerHTML = travado
+    ? '<b style="color:#c62828">Novo agendamento bloqueado</b> até resolver as visitas com mais de '+DIAS_TRAVA+' dias.'
+    : 'Diga o que aconteceu com cada visita. Depois de '+DIAS_TRAVA+' dias sem resposta, novos agendamentos ficam bloqueados.';
+  document.getElementById('pend-modal-lista').innerHTML = lista.map(function(a){
+    var d = a.data.substring(0,10), p = parseDateLocal(d), atraso = diasDeAtraso(a);
+    return '<div class="pend-item" id="pend-'+a.id+'">'+
+      '<div style="font-weight:800;font-size:14px">'+escPend(a.postoNome)+' <span style="font-weight:600;color:var(--txt2);font-size:12px">· Fil.'+escPend(a.postoFil)+'</span></div>'+
+      '<div style="font-size:12px;color:'+(atraso>DIAS_TRAVA?'#c62828':'var(--txt2)')+'">Agendada para '+DIAS[p.getDay()]+' '+fmtDate(d)+' · '+atraso+(atraso>1?' dias':' dia')+' de atraso</div>'+
+      '<div class="pend-acoes">'+
+      '<button style="background:#e8f5e9;color:#1b5e20" onclick="pendForm(\''+a.id+'\',\'ok\')">✅ Realizada</button>'+
+      '<button style="background:#ffebee;color:#c62828" onclick="pendForm(\''+a.id+'\',\'nao\')">❌ Não realizada</button>'+
+      '<button style="background:#e3f2fd;color:#0d47a1" onclick="pendForm(\''+a.id+'\',\'re\')">📅 Reagendar</button>'+
+      '</div><div class="pend-form hidden" id="pend-form-'+a.id+'"></div></div>';
+  }).join('');
+}
+function pendAchar(id){
+  return (pendenciasLogado()[PEND_DONO]||[]).find(function(a){ return a.id===id; });
+}
+function pendForm(id, modo){
+  var a = pendAchar(id); if(!a) return;
+  document.querySelectorAll('.pend-form').forEach(function(f){ f.classList.add('hidden'); f.innerHTML=''; });
+  var box = document.getElementById('pend-form-'+id);
+  var d = a.data.substring(0,10), hoje = today(), html = '';
+  if(modo==='ok'){
+    var jaTem = (a.demandas||[]).length;
+    html = '<label>Dia em que a visita aconteceu</label><input type="date" id="pend-data" value="'+d+'" min="'+d+'" max="'+hoje+'">'+
+      '<label>Plano de ação: uma demanda por linha'+(jaTem?' (o agendamento já tem '+jaTem+')':'')+'</label>'+
+      '<textarea id="pend-dems" rows="3" placeholder="Ex.: pintura das ilhas"></textarea>'+
+      '<label style="display:flex;align-items:center;gap:6px;font-weight:600"><input type="checkbox" id="pend-sem"> Nenhuma demanda nesta visita</label>'+
+      '<button class="btn btn-primary btn-full btn-sm" style="margin-top:8px" onclick="pendSalvar(\''+id+'\',\'ok\')">Salvar visita realizada</button>';
+  } else if(modo==='nao'){
+    html = '<label>Por que não foi realizada?</label><input type="text" id="pend-motivo" maxlength="120" placeholder="Ex.: chamado para reunião na matriz">'+
+      '<button class="btn btn-danger btn-full btn-sm" style="margin-top:8px" onclick="pendSalvar(\''+id+'\',\'nao\')">Salvar como não realizada</button>';
+  } else {
+    html = '<label>Nova data da visita</label><input type="date" id="pend-nova" value="'+hoje+'" min="'+hoje+'">'+
+      '<button class="btn btn-secondary btn-full btn-sm" style="margin-top:8px" onclick="pendSalvar(\''+id+'\',\'re\')">Reagendar</button>';
+  }
+  box.innerHTML = html;
+  box.classList.remove('hidden');
+}
+function pendSalvar(id, modo){
+  var a = pendAchar(id); if(!a) return;
+  var arr = loadData();
+  var idx = arr.findIndex(function(x){ return x.id===id; });
+  var d = a.data.substring(0,10), hoje = today();
+  var obsAntiga = (a.obs && typeof a.obs==='string') ? a.obs : '';
+  if(modo==='ok'){
+    var quando = document.getElementById('pend-data').value;
+    if(!quando || quando<d || quando>hoje){ toast('⚠️ Data da visita deve ficar entre '+fmtDate(d)+' e hoje'); return; }
+    var dems = JSON.parse(JSON.stringify(a.demandas||[]));
+    document.getElementById('pend-dems').value.split('\n').forEach(function(l){
+      l = l.trim();
+      if(l) dems.push({id:uid(), desc:l, cat:'', status:'pendente', responsavel:'', prazo:'', hora:'', como:''});
+    });
+    if(!dems.length && !document.getElementById('pend-sem').checked){
+      toast('⚠️ Registre ao menos uma demanda ou marque "Nenhuma demanda nesta visita"'); return;
+    }
+    arr.push({ id:uid(), usuario:donoRegistro(a), regional:a.regional, postoNome:a.postoNome, postoFil:a.postoFil,
+      data:quando, hora:(quando===hoje ? new Date().toTimeString().slice(0,5) : ''), tipo:'visita',
+      demandas:dems, obs:'', criadoEm:Date.now() });
+    toast('✅ Visita finalizada!');
+  } else if(modo==='nao'){
+    var motivo = document.getElementById('pend-motivo').value.trim();
+    if(motivo.length<3){ toast('⚠️ Informe o motivo'); return; }
+    var n = Object.assign({}, a, { obs: MARCA_NAO_REALIZADA+' '+motivo+(obsAntiga?' | '+obsAntiga:'') });
+    if(idx>=0) arr[idx] = n; else arr.push(n);
+    toast('Registrada como não realizada');
+  } else {
+    var nova = document.getElementById('pend-nova').value;
+    if(!nova || nova<hoje){ toast('⚠️ Escolha uma data de hoje em diante'); return; }
+    var r = Object.assign({}, a, { data:nova, obs:'[REAGENDADA de '+fmtDate(d)+']'+(obsAntiga?' '+obsAntiga:'') });
+    if(idx>=0) arr[idx] = r; else arr.push(r);
+    toast('📅 Reagendada para '+fmtDate(nova));
+  }
+  saveData(arr);
+  sincronizarRegional();
+  renderPendencias();
+  refreshVisibleScreen();
+}
+// Ao entrar (e ao voltar para o app): abre a tela se o próprio usuário tiver pendência.
+function verificarPendenciasVisita(){
+  var u = STATE.usuario;
+  if(!u || u==='Diretor') return;
+  if(!document.getElementById('pend-modal').classList.contains('hidden')) return;
+  if((pendenciasLogado(true)[u]||[]).length) abrirPendencias(u);
 }
 
 function changeWeek(dir){
@@ -3264,6 +3461,9 @@ function renderLoginAgendamentos(){
   var agendSem = cache.filter(function(v){
     return v.tipo==='agendamento' && v.data>=semInicio && v.data<=semFim;
   });
+  // Visitas vencidas sem finalizar, por pessoa (2026-12-06) — ver pendenciasPorDono().
+  var pendLogin = {};
+  try{ pendLogin = pendenciasPorDono(cache); }catch(e){}
   // Tela de login é pré-autenticação (visível a qualquer um parado no aparelho compartilhado,
   // sem saber ainda quem vai logar) — não dá pra aplicar visiveisFor() aqui, que depende de
   // já saber quem é o usuário. Pedido: agenda de auditoria (Cassiano + equipe) só pode ser
@@ -3322,6 +3522,14 @@ function renderLoginAgendamentos(){
       return ordem.map(function(key){ return porFil[key]; });
     };
     var html = '<div class="login-sched" style="width:100%;margin-top:6px;text-align:left;border-top:1px solid rgba(0,0,0,.07);padding-top:5px;font-size:10px">';
+    var pendUser = pendLogin[user]||[];
+    if(pendUser.length){
+      // Card inteiro já abre o PIN (iniciarLogin); depois de entrar, a tela de pendências abre sozinha.
+      var pd0 = parseDateLocal(pendUser[0].data);
+      html += '<div class="pend-alerta"><b>⚠ '+pendUser.length+' SEM FINALIZAR</b><br>'+
+        '<span style="font-size:9px;color:#212121;font-weight:600">desde '+pd0.getDate()+'/'+(pd0.getMonth()+1)+'</span><br>'+
+        '<span class="pend-btn">Finalizar ▸</span></div>';
+    }
     if(feriasAtiva){
       html += '<div style="background:#fff3e0;border-left:4px solid #e65100;border-radius:6px;padding:3px 7px;margin-bottom:4px">'+
         '<span style="font-weight:800;font-size:10px;color:#e65100">🏖️ De férias até '+fmtDate(feriasAtiva.fim)+'</span></div>';
