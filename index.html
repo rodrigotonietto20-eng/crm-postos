@@ -948,9 +948,12 @@ function loadAllData(){
   var v = []; var cache = [];
   try{ v = JSON.parse(localStorage.getItem('crm_v')||'[]'); }catch(e){}
   try{ cache = JSON.parse(localStorage.getItem('crm_dir_cache')||'[]'); }catch(e){}
+  if(CACHE_NUVEM_MEM) cache = CACHE_NUVEM_MEM; // armazenamento cheio: usa o que veio da nuvem agora
+  if(!Array.isArray(cache)) cache = [];
+  if(!Array.isArray(v)) v = [];
   var merged = {};
-  cache.forEach(function(x){ if(x.id) merged[x.id]=x; });
-  v.forEach(function(x){ if(x.id) merged[x.id]=x; }); // local tem prioridade
+  cache.forEach(function(x){ if(x && x.id) merged[x.id]=x; });
+  v.forEach(function(x){ if(x && x.id) merged[x.id]=x; }); // local tem prioridade
   var result = [];
   Object.keys(merged).forEach(function(k){ result.push(merged[k]); });
   return result;
@@ -1073,6 +1076,23 @@ function normalizarVisita(v){
   return v;
 }
 
+// 2026-12-06: gravação única do cache da nuvem. Se o armazenamento do aparelho estiver cheio
+// (ou bloqueado, ex. aba anônima), o setItem dá erro — antes esse erro caía no catch mudo do
+// fetch e a mini agenda do login ficava vazia/velha para sempre só naquele aparelho. Agora os
+// dados ficam também na memória (CACHE_NUVEM_MEM) e a tela é montada do mesmo jeito.
+var CACHE_NUVEM_MEM = null; var ULTIMA_BUSCA_MEM = 0;
+function gravarCacheNuvem(visitas){
+  var arr = deduplicarVisitas(visitas);
+  CACHE_NUVEM_MEM = arr;
+  try{
+    localStorage.setItem('crm_dir_cache', JSON.stringify(arr));
+    CACHE_NUVEM_MEM = null; // gravou: o localStorage volta a ser a fonte
+  }catch(e){}
+  ULTIMA_BUSCA_MEM = Date.now();
+  try{ localStorage.setItem('crm_dir_last_fetch', Date.now()); }catch(e){}
+  return arr;
+}
+
 function deduplicarVisitas(arr){
   var seen = {};
   return arr.map(normalizarVisita).filter(function(v){ if(!v.id||seen[v.id]) return false; seen[v.id]=true; return true; });
@@ -1089,8 +1109,7 @@ function fetchDadosDiretor(onDone){
     .then(function(r){ return r.json(); })
     .then(function(json){
       if(json.ok && json.visitas){
-        localStorage.setItem('crm_dir_cache', JSON.stringify(deduplicarVisitas(json.visitas)));
-        localStorage.setItem('crm_dir_last_fetch', Date.now());
+        gravarCacheNuvem(json.visitas);
         // Catálogo de postos: nuvem manda quando já tem dado (aba "Postos" existente e não-vazia).
         // Se a nuvem ainda está vazia (aba nova, antes do primeiro sync pós-deploy), semeia com o
         // catálogo local atual uma única vez — dali em diante a nuvem passa a ser a fonte de verdade
@@ -3201,11 +3220,23 @@ window.addEventListener('offline',function(){
 function atualizarLoginSyncStatus(){
   var el = document.getElementById('login-sync-status');
   if(!el) return;
-  var ts = parseInt(localStorage.getItem('crm_dir_last_fetch')||'0',10);
-  if(!ts){ el.textContent = navigator.onLine ? '' : '⚠️ Sem conexão — sem dados sincronizados ainda'; return; }
+  var ts = parseInt(localStorage.getItem('crm_dir_last_fetch')||'0',10) || ULTIMA_BUSCA_MEM;
+  // Toque no aviso = tenta de novo na hora (só faz efeito na tela de login).
+  el.style.cursor = 'pointer';
+  el.onclick = function(){ fetchLoginAgendamentos(true); };
+  var falhou = LOGIN_FETCH.falhas>0 && !LOGIN_FETCH.buscando;
+  if(!ts){
+    if(!navigator.onLine) el.textContent = '⚠️ Sem conexão — sem dados sincronizados ainda';
+    else if(LOGIN_FETCH.buscando) el.textContent = '🔄 Carregando as agendas...';
+    else if(falhou) el.textContent = '⚠️ Não foi possível carregar as agendas — toque aqui para tentar de novo';
+    else el.textContent = '';
+    return;
+  }
   var mins = Math.round((Date.now()-ts)/60000);
   var rel = mins<1 ? 'agora mesmo' : (mins<60 ? 'há '+mins+' min' : 'há '+Math.round(mins/60)+'h');
-  el.textContent = navigator.onLine ? '☁️ Atualizado '+rel : '⚠️ Offline — dados de '+rel;
+  if(!navigator.onLine) el.textContent = '⚠️ Offline — dados de '+rel;
+  else if(falhou) el.textContent = '⚠️ Sem atualizar '+rel+' — toque aqui para tentar de novo';
+  else el.textContent = '☁️ Atualizado '+rel+(LOGIN_FETCH.buscando ? ' · atualizando...' : '');
 }
 setInterval(atualizarLoginSyncStatus, 30000);
 
@@ -3217,7 +3248,11 @@ function renderLoginAgendamentos(){
   // puxado de volta pro cache (ex.: Luiz acabou de agendar e a leitura da nuvem ainda não
   // rodou de novo) ficava invisível na mini agenda. loadAllData() já faz o merge certo por
   // id (cache + local, local vence em empate), igual usado em loadData()/sincronização.
-  var cache = loadAllData();
+  // 2026-12-06: normaliza cópias (registro local antigo com data longa/hora fora do padrão
+  // não passava pelo normalizarVisita e podia derrubar a montagem inteira).
+  var cache = loadAllData().map(function(x){
+    try{ return normalizarVisita(Object.assign({}, x)); }catch(e){ return null; }
+  }).filter(function(x){ return x && typeof x.data==='string'; });
   if(!cache.length) return;
   var hoje = today();
   // Janela rolante hoje+6 dias à frente (não a semana-calendário) — mesma lógica da
@@ -3243,6 +3278,9 @@ function renderLoginAgendamentos(){
   // pós-login já respeita a hierarquia via visiveisFor() (limita auditores a
   // Diretor+Cassiano), sem mudança nenhuma.
   document.querySelectorAll('[data-user]').forEach(function(btn){
+   // try por card: um registro estranho de UMA pessoa não pode apagar a mini agenda das demais
+   // (antes um erro aqui parava o laço e todos os cards seguintes ficavam em branco).
+   try{
     var user = btn.dataset.user;
     if(usuariosAgendaOculta().indexOf(user)>=0 && !AGENDA_AUDITORIA_DESBLOQUEADA){
       var wrapOculto = document.createElement('div');
@@ -3259,7 +3297,7 @@ function renderLoginAgendamentos(){
     // Lista TODOS os agendamentos do dia (antes limitava a 1 por turno manhã/tarde e
     // descartava silenciosamente qualquer segundo compromisso do mesmo turno — escondia
     // casos reais como duas visitas legítimas no mesmo dia). Ordena por horário.
-    meus = meus.slice().sort(function(a,b){ return (a.hora||'').localeCompare(b.hora||''); });
+    meus = meus.slice().sort(function(a,b){ return String(a.hora||'').localeCompare(String(b.hora||'')); });
     var porDia = {};
     meus.forEach(function(v){
       if(!porDia[v.data]) porDia[v.data] = [];
@@ -3327,6 +3365,7 @@ function renderLoginAgendamentos(){
     var wrap = document.createElement('div');
     wrap.innerHTML = html;
     btn.appendChild(wrap.firstChild);
+   }catch(e){ if(window.console) console.error('mini agenda', btn.dataset.user, e); }
   });
 }
 
@@ -3334,18 +3373,40 @@ function renderLoginAgendamentos(){
 // Antes isso só rodava uma vez no DOMContentLoaded: um aparelho deixado parado nessa tela
 // (uso comum em celular/tablet compartilhado) ficava com "sem visita" pra sempre, mesmo
 // depois de outra pessoa agendar em outro aparelho, até alguém dar F5 na página.
-function fetchLoginAgendamentos(){
+// 2026-12-06: antes, se a busca falhasse (rede lenta do posto, resposta demorada da planilha,
+// armazenamento cheio) nada era avisado e a próxima tentativa só vinha 2 min depois — em
+// aparelho novo/sem cache a mini agenda simplesmente não aparecia. Agora: mostra "Carregando",
+// tem tempo limite de 45 s, tenta de novo em 5 s, 15 s e 30 s e avisa quando não conseguiu.
+var LOGIN_FETCH = { buscando:false, falhas:0, timer:null };
+function fetchLoginAgendamentos(manual){
   if(STATE.usuario || !navigator.onLine) return; // já logado, ou sem conexão: nada a fazer
-  fetch(SCRIPT_URL+'?t='+Date.now())
+  if(LOGIN_FETCH.buscando) return;
+  if(manual) LOGIN_FETCH.falhas = 0;
+  clearTimeout(LOGIN_FETCH.timer);
+  LOGIN_FETCH.buscando = true;
+  atualizarLoginSyncStatus();
+  var ctrl = (typeof AbortController!=='undefined') ? new AbortController() : null;
+  var limite = setTimeout(function(){ if(ctrl) ctrl.abort(); }, 45000);
+  var fim = function(ok){
+    clearTimeout(limite);
+    LOGIN_FETCH.buscando = false;
+    if(ok){ LOGIN_FETCH.falhas = 0; }
+    else {
+      LOGIN_FETCH.falhas++;
+      var espera = [5000, 15000, 30000][LOGIN_FETCH.falhas-1];
+      if(espera) LOGIN_FETCH.timer = setTimeout(fetchLoginAgendamentos, espera);
+    }
+    try{ renderLoginAgendamentos(); }catch(e){ atualizarLoginSyncStatus(); }
+  };
+  fetch(SCRIPT_URL+'?t='+Date.now(), ctrl ? {signal:ctrl.signal} : undefined)
     .then(function(r){ return r.json(); })
     .then(function(json){
-      if(json.ok && json.visitas){
-        localStorage.setItem('crm_dir_cache', JSON.stringify(deduplicarVisitas(json.visitas)));
-        localStorage.setItem('crm_dir_last_fetch', Date.now());
-        if(json.ferias) saveFerias(json.ferias);
-        renderLoginAgendamentos();
-      }
-    }).catch(function(){});
+      if(json && json.ok && json.visitas){
+        gravarCacheNuvem(json.visitas);
+        try{ if(json.ferias) saveFerias(json.ferias); }catch(e){}
+        fim(true);
+      } else fim(false);
+    }).catch(function(){ fim(false); });
 }
 
 document.addEventListener('DOMContentLoaded', function(){
